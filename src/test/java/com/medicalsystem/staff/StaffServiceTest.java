@@ -1,5 +1,5 @@
 
-package com.medicalsystem.hospital.staff;
+package com.medicalsystem.staff;
 
 import com.medicalsystem.hospital.HospitalRepository;
 import com.medicalsystem.hospital.Ward;

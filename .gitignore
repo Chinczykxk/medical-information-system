@@ -61,3 +61,28 @@ build/
 # Logi awarii JVM
 hs_err_pid*
 replay_pid*
+
+# Klucze, certyfikaty i sekrety
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+
+# Lokalne konfiguracje Spring Boot
+application-local.properties
+application-secrets.properties
+**/application-local.properties
+**/application-secrets.properties
+
+# Lokalne pliki konfiguracyjne
+*.local.properties
+
+# Frontend React
+node_modules/
+**/dist/
+**/coverage/
+
+# Przykladowy plik ze zmiennymi - dozwolony w Git
+!.env.example

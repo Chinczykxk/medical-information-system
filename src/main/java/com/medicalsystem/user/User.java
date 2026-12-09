@@ -31,6 +31,9 @@ public class User {
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
 
+    @Column(name = "username", nullable = false, unique = true, length = 30)
+    private String username;
+
     protected User() {
     }
 
@@ -69,6 +72,7 @@ public class User {
     public String getLastName() {
         return lastName;
     }
+    public String getUsername() {return username;}
 
     public boolean isActive() {
         return active;

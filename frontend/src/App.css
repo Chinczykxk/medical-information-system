@@ -1,0 +1,200 @@
+
+/* Główna strona */
+.page {
+  min-height: 100vh;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 24px;
+  background: #f7f9fb;
+}
+
+/* Karta logowania */
+.login-card {
+  width: 100%;
+  max-width: 440px;
+  padding: 48px;
+  background: #ffffff;
+  border: 1px solid #e1e6eb;
+  border-radius: 16px;
+  box-shadow: 0 12px 36px rgba(20, 40, 60, 0.06);
+}
+
+/* Nagłówki */
+.login-title {
+  margin: 0 0 24px;
+  color: #192a3b;
+  font-size: 30px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.login-card h2 {
+  margin: 0 0 8px;
+  color: #192a3b;
+  font-size: 22px;
+  text-align: center;
+}
+
+.subtitle {
+  margin: 10px 0 30px;
+  color: #788697;
+  text-align: center;
+  font-size: 14px;
+}
+
+/* Formularz */
+form {
+  display: flex;
+  flex-direction: column;
+}
+
+label {
+  margin-bottom: 8px;
+  color: #344054;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+input {
+  width: 100%;
+  padding: 15px 16px;
+  margin-bottom: 22px;
+  border: 1px solid #dce3e9;
+  border-radius: 8px;
+  background: white;
+  color: #192a3b;
+  font-size: 15px;
+  outline: none;
+}
+
+input:focus {
+  border-color: #0d9488;
+}
+
+/* Pole hasła */
+.password-wrapper {
+  position: relative;
+  width: 100%;
+  margin-bottom: 22px;
+}
+
+.password-wrapper input {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding-right: 48px;
+}
+
+/* Oczko */
+.show-password {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  transform: translateY(-50%);
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  width: 28px;
+  height: 28px;
+  padding: 4px;
+
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+}
+
+.show-password svg {
+  width: 20px;
+  height: 20px;
+}
+
+.show-password:hover {
+  background: #f1f5f9;
+  color: #0d9488;
+}
+
+/* Przycisk logowania */
+button[type="submit"] {
+  width: 100%;
+  padding: 16px;
+  border: 0;
+  border-radius: 8px;
+  background: #172c40;
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button[type="submit"]:hover:not(:disabled) {
+  background: #29455e;
+}
+
+button[type="submit"]:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Komunikaty */
+.password-hint {
+  margin: -10px 0 16px;
+  color: #b45309;
+  font-size: 12px;
+}
+
+.field-error {
+  margin: -10px 0 16px;
+  color: #c62828;
+  font-size: 12px;
+}
+
+.error {
+  margin: 0 0 16px;
+  color: #c62828;
+  font-size: 13px;
+}
+
+/* Stopka */
+.footer {
+  margin: 26px 0 0;
+  color: #98a2b3;
+  text-align: center;
+  font-size: 12px;
+}
+
+/* Mniejsze ekrany */
+@media (max-width: 480px) {
+  .login-card {
+    padding: 28px;
+  }
+}
+input::-ms-reveal,
+input::-ms-clear {
+  display: none;
+}
+.logout-button {
+  width: 100%;
+  margin-top: 20px;
+  padding: 14px;
+  background: #ffffff;
+  color: #172c40;
+  border: 1px solid #dce3e9;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.logout-button:hover {
+  background: #f1f5f9;
+}
+
+.logout-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

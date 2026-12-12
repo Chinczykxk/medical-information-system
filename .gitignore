@@ -86,3 +86,11 @@ node_modules/
 
 # Przykladowy plik ze zmiennymi - dozwolony w Git
 !.env.example
+
+/frontend/node_modules/
+/frontend/dist/
+/frontend/.idea/
+/frontend/.env
+/frontend/.env.local
+/frontend/.env.*.local
+/frontend-backup/

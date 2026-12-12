@@ -6,16 +6,20 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
-
+import com.medicalsystem.security.HospitalAccessService;
 import java.util.List;
 
 @Service
 public class TaskService {
 
     private final JdbcTemplate jdbc;
-
-    public TaskService(JdbcTemplate jdbc) {
+    private final HospitalAccessService hospitalAccessService;
+    public TaskService(
+            JdbcTemplate jdbc,
+            HospitalAccessService hospitalAccessService
+    ) {
         this.jdbc = jdbc;
+        this.hospitalAccessService = hospitalAccessService;
     }
 
     private boolean exists(String sql, Object... params) {
@@ -304,6 +308,21 @@ public class TaskService {
     ) {
         Long userId = getUserId(username);
 
+        // Najpierw sprawdzamy dostęp do szpitala.
+        // Samo zalogowanie nie uprawnia do odczytu
+        // danych wszystkich szpitali w systemie.
+        if (!hospitalAccessService.hasActiveHospitalAccess(
+                username,
+                hospitalId
+        )) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Brak dostępu do wskazanego szpitala"
+            );
+        }
+
+        // Dalej pozostaje dotychczasowe zapytanie,
+        // które filtruje zadania według roli i oddziału.
         return jdbc.query(
                 """
                 SELECT

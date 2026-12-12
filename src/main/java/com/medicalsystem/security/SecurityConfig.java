@@ -27,6 +27,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .anyRequest().authenticated()
                 )
+                .csrf(csrf -> csrf.spa())
                 .formLogin(withDefaults())
                 .logout(withDefaults());
 

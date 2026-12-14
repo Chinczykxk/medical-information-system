@@ -1,0 +1,211 @@
+
+.dashboard {
+  display: flex;
+  min-height: 100vh;
+  background: #f7f9fb;
+  color: #172c40;
+}
+
+/* Menu boczne */
+
+.sidebar {
+  width: 240px;
+  min-height: 100vh;
+  padding: 28px 20px;
+  background: white;
+  border-right: 1px solid #e1e6eb;
+  display: flex;
+  flex-direction: column;
+}
+
+.sidebar-brand {
+  margin: 0 0 40px;
+  color: #172c40;
+  font-size: 24px;
+}
+
+.sidebar-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sidebar-nav a {
+  padding: 12px;
+  border-radius: 8px;
+  color: #475569;
+  text-decoration: none;
+  font-size: 14px;
+}
+
+.sidebar-nav a:hover {
+  background: #f1f5f9;
+  color: #0d9488;
+}
+
+/* Użytkownik i wylogowanie */
+
+.sidebar-bottom {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.sidebar-logout {
+  padding: 12px;
+  background: white;
+  color: #172c40;
+  border: 1px solid #dce3e9;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.sidebar-logout:hover {
+  background: #f1f5f9;
+}
+
+/* Główna część panelu */
+
+.dashboard-content {
+  flex: 1;
+  min-width: 0;
+  padding: 32px;
+}
+
+/* Nagłówek: panel, szpital i rola */
+
+.dashboard-header {
+  margin-bottom: 32px;
+}
+
+.dashboard-header h2 {
+  margin: 0 0 20px;
+  color: #172c40;
+  font-size: 24px;
+  text-align: left;
+}
+
+.dashboard-header p {
+  margin: 0 0 12px;
+  color: #172c40;
+  font-size: 14px;
+}
+
+.dashboard-header select {
+  display: block;
+  width: 100%;
+  max-width: 280px;
+  margin-top: 16px;
+  padding: 12px;
+  border: 1px solid #dce3e9;
+  border-radius: 8px;
+  background: white;
+  color: #172c40;
+  font-size: 14px;
+}
+
+/* Mniejsze ekrany */
+
+@media (max-width: 700px) {
+  .dashboard {
+    flex-direction: column;
+  }
+
+  .sidebar {
+    width: 100%;
+    min-height: auto;
+  }
+
+  .sidebar-brand {
+    margin-bottom: 18px;
+  }
+
+  .dashboard-content {
+    padding: 20px;
+  }
+
+
+.task-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 480px;
+  margin-bottom: 32px;
+}
+
+.task-form h3 {
+  margin: 0 0 8px;
+}
+
+.task-form label {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.task-form input,
+.task-form select,
+.task-form textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid #dce3e9;
+  border-radius: 6px;
+  background: white;
+  color: #172c40;
+  font: inherit;
+}
+
+.task-form button {
+  align-self: flex-start;
+  padding: 10px 18px;
+  background: #172c40;
+  color: white;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.task-form button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.task-success {
+  color: #0f766e;
+}
+
+
+.tasks-section {
+  max-width: 900px;
+}
+
+.tasks-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.tasks-heading h3 {
+  margin: 0;
+}
+
+.task-add-button {
+  padding: 10px 16px;
+  border: 1px solid #dce3e9;
+  border-radius: 6px;
+  background: white;
+  color: #172c40;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.task-add-button:hover {
+  background: #f1f5f9;
+}
+
+}

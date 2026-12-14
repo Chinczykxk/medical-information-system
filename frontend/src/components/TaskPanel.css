@@ -1,0 +1,90 @@
+/* Styl panelu zadań — nie nadpisuje istniejącego App.css */
+
+.tasks-section {
+  max-width: 1000px;
+  margin: 24px auto;
+}
+
+.tasks-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+
+.task-list {
+  margin-top: 20px;
+}
+
+.task-list > select {
+  max-width: 350px;
+  display: block;
+  margin-bottom: 20px;
+}
+
+.task-card {
+  padding: 20px;
+  margin: 14px 0;
+  border: 1px solid #dce3e9;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.task-card h4 {
+  margin: 0 0 12px;
+}
+
+.task-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.task-actions button,
+.task-add-button,
+.task-form button[type="button"] {
+  padding: 9px 14px;
+  border: 1px solid #ccd7df;
+  border-radius: 7px;
+  background: #fff;
+  cursor: pointer;
+}
+
+.task-actions button:disabled {
+  opacity: .6;
+  cursor: wait;
+}
+
+.task-form {
+  margin: 18px 0;
+  padding: 18px;
+  border: 1px solid #dce3e9;
+  border-radius: 10px;
+  background: #f9fbfc;
+}
+
+.task-form select,
+.task-form textarea {
+  width: 100%;
+  padding: 12px;
+  margin-bottom: 20px;
+  border: 1px solid #dce3e9;
+  border-radius: 8px;
+}
+
+.task-form button[type="button"] {
+  margin-top: 8px;
+}
+
+.task-history {
+  margin-top: 16px;
+  padding: 12px;
+  background: #f4f7f9;
+  border-radius: 8px;
+}
+
+.task-success {
+  color: #17684d;
+  margin: 10px 0;
+}

@@ -1,4 +1,3 @@
-
 package com.medicalsystem.security;
 
 import org.springframework.context.annotation.Bean;
@@ -28,7 +27,12 @@ public class SecurityConfig {
                         .anyRequest().authenticated()
                 )
                 .csrf(csrf -> csrf.spa())
-                .formLogin(withDefaults())
+                .formLogin(form -> form
+                        .defaultSuccessUrl(
+                                "/swagger-ui/index.html",
+                                true
+                        )
+                )
                 .logout(withDefaults());
 
         return http.build();

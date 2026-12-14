@@ -12,6 +12,8 @@ public interface StaffAssignmentRepository
 
     List<StaffAssignment> findByHospitalId(Long hospitalId);
 
+    List<StaffAssignment> findByUserIdAndActiveTrue(Long userId);
+
     Optional<StaffAssignment> findByUserIdAndHospitalId(
             Long userId,
             Long hospitalId

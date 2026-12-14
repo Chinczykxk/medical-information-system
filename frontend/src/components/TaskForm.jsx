@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { apiRequest } from '../api/request'
 
-// Role, do których można skierować zadanie
+// Role wykonawców
 const availableRoles = [
   { code: 'DOCTOR', label: 'Lekarz' },
   { code: 'HEAD_DOCTOR', label: 'Ordynator' },
@@ -9,7 +9,7 @@ const availableRoles = [
   { code: 'TECHNICIAN', label: 'Technik' }
 ]
 
-// Formularz obsługujący tworzenie i edycję zadań
+// Formularz tworzenia i edycji zadań
 export default function TaskForm({
   hospitalId,
   task = null,
@@ -18,7 +18,7 @@ export default function TaskForm({
 }) {
   const editing = task !== null
 
-  // Przechowywanie danych formularza w stanie React
+  // Dane formularza
   const [title, setTitle] = useState(task?.title ?? '')
   const [description, setDescription] = useState(
     task?.description ?? ''
@@ -26,36 +26,84 @@ export default function TaskForm({
   const [wardId, setWardId] = useState(
     String(task?.targetWardId ?? '')
   )
+
+  const [hospitalStayId, setHospitalStayId] = useState(
+    String(task?.hospitalStayId ?? '')
+  )
+
   const [targetRoles, setTargetRoles] = useState(['NURSE'])
 
+  // Dane z backendu
   const [wards, setWards] = useState([])
-  const [loading, setLoading] = useState(false)
+  const [patients, setPatients] = useState([])
+
+  const [loadingData, setLoadingData] = useState(true)
+  const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
-  // Pobranie oddziałów szpitala przez istniejący endpoint API
+  // Pobranie oddziałów i pacjentów
   useEffect(() => {
+    if (!hospitalId) {
+      setWards([])
+      setPatients([])
+      setLoadingData(false)
+      return
+    }
+
     const controller = new AbortController()
 
-    apiRequest(`/api/hospitals/${hospitalId}/wards`, {
-      signal: controller.signal
-    })
-      .then(data => {
-        if (!Array.isArray(data)) {
-          throw new Error('Nieprawidłowa lista oddziałów.')
+    setLoadingData(true)
+    setError('')
+
+    const requests = [
+      apiRequest(`/api/hospitals/${hospitalId}/wards`, {
+        signal: controller.signal
+      })
+    ]
+
+    // Pacjenta wybieramy tylko przy tworzeniu zadania
+    if (!editing) {
+      requests.push(
+        apiRequest(`/api/hospitals/${hospitalId}/patients`, {
+          signal: controller.signal
+        })
+      )
+    }
+
+    Promise.all(requests)
+      .then(([wardData, patientData = []]) => {
+        if (controller.signal.aborted) {
+          return
         }
 
-        setWards(data)
+        if (
+          !Array.isArray(wardData) ||
+          !Array.isArray(patientData)
+        ) {
+          throw new Error('Nieprawidłowa odpowiedź API.')
+        }
+
+        setWards(wardData)
+        setPatients(patientData)
       })
       .catch(err => {
-        if (err.name !== 'AbortError') {
+        if (
+          err.name !== 'AbortError' &&
+          !controller.signal.aborted
+        ) {
           setError(err.message)
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLoadingData(false)
         }
       })
 
     return () => controller.abort()
-  }, [hospitalId])
+  }, [hospitalId, editing])
 
-  // Dodanie lub usunięcie roli z listy odbiorców zadania
+  // Wybór ról wykonawców
   function toggleRole(roleCode) {
     setTargetRoles(current =>
       current.includes(roleCode)
@@ -64,17 +112,22 @@ export default function TaskForm({
     )
   }
 
-  // Wysłanie nowego lub edytowanego zadania do TaskController apiRequest obsługuje CSRF i komunikację z backendem
+  // Zapis zadania
   async function handleSubmit(event) {
     event.preventDefault()
 
+    if (!wardId || !title.trim()) {
+      setError('Uzupełnij wymagane pola.')
+      return
+    }
+
     if (!editing && targetRoles.length === 0) {
-      setError('Wybierz przynajmniej jedną rolę odbiorcy.')
+      setError('Wybierz przynajmniej jedną rolę wykonawcy.')
       return
     }
 
     setError('')
-    setLoading(true)
+    setSaving(true)
 
     try {
       const body = {
@@ -84,7 +137,10 @@ export default function TaskForm({
       }
 
       if (!editing) {
-        body.hospitalStayId = null
+        body.hospitalStayId = hospitalStayId
+          ? Number(hospitalStayId)
+          : null
+
         body.targetRoles = targetRoles
       }
 
@@ -98,11 +154,10 @@ export default function TaskForm({
       })
 
       onSaved()
-
     } catch (err) {
       setError(err.message)
     } finally {
-      setLoading(false)
+      setSaving(false)
     }
   }
 
@@ -114,7 +169,7 @@ export default function TaskForm({
       </h3>
 
       <label htmlFor="task-title">
-        Tytuł
+        Tytuł zadania
       </label>
 
       <input
@@ -133,6 +188,7 @@ export default function TaskForm({
         id="task-ward"
         value={wardId}
         onChange={event => setWardId(event.target.value)}
+        disabled={loadingData}
         required
       >
         <option value="">
@@ -146,6 +202,46 @@ export default function TaskForm({
         ))}
       </select>
 
+      {!editing && (
+        <>
+          <label htmlFor="task-patient">
+            Pacjent
+          </label>
+
+          <select
+            id="task-patient"
+            value={hospitalStayId}
+            onChange={event =>
+              setHospitalStayId(event.target.value)
+            }
+            disabled={loadingData}
+          >
+            <option value="">
+              Brak pacjenta — zadanie oddziałowe
+            </option>
+
+            {patients.map(patient => (
+              <option
+                key={patient.stayId}
+                value={patient.stayId}
+              >
+                {patient.firstName} {patient.lastName}
+                {' — '}
+                {patient.homeWardName}
+                {' (pobyt #'}
+                {patient.stayId}
+                {')'}
+              </option>
+            ))}
+          </select>
+
+          <p>
+            Wybierz pacjenta, jeśli zadanie dotyczy
+            jego konkretnej hospitalizacji.
+          </p>
+        </>
+      )}
+
       <label htmlFor="task-description">
         Opis
       </label>
@@ -154,7 +250,9 @@ export default function TaskForm({
         id="task-description"
         rows={4}
         value={description}
-        onChange={event => setDescription(event.target.value)}
+        onChange={event =>
+          setDescription(event.target.value)
+        }
       />
 
       {!editing && (
@@ -201,16 +299,27 @@ export default function TaskForm({
         </fieldset>
       )}
 
+      {loadingData && (
+        <p>Ładowanie danych formularza...</p>
+      )}
+
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+
       <button
         type="submit"
         disabled={
-          loading ||
+          saving ||
+          loadingData ||
           !wardId ||
           !title.trim() ||
           (!editing && targetRoles.length === 0)
         }
       >
-        {loading
+        {saving
           ? 'Zapisywanie...'
           : editing
             ? 'Zapisz zmiany'
@@ -220,17 +329,11 @@ export default function TaskForm({
       {onCancel && (
         <button
           type="button"
-          disabled={loading}
+          disabled={saving}
           onClick={onCancel}
         >
           Zamknij
         </button>
-      )}
-
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
       )}
 
     </form>

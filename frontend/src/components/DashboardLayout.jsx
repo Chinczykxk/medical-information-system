@@ -1,6 +1,6 @@
 import './DashboardLayout.css'
 
-
+// Nazwy ról użytkowników
 const roleLabels = {
   DOCTOR: 'Lekarz',
   HEAD_DOCTOR: 'Ordynator',
@@ -9,7 +9,7 @@ const roleLabels = {
   ADMIN: 'Administrator'
 }
 
-
+// Nazwy paneli
 const panelTitles = {
   DOCTOR: 'Panel lekarza',
   HEAD_DOCTOR: 'Panel ordynatora',
@@ -22,21 +22,38 @@ const panelTitles = {
 export default function DashboardLayout({
   user,
   activeHospital,
+  activeSection,
+  onSectionChange,
   onHospitalChange,
   onLogout,
   loading,
   children
 }) {
+
   const hospitals = user.hospitals ?? []
   const role = activeHospital?.role
 
   const panelTitle =
     panelTitles[role] ?? 'Panel pracownika'
 
-  // Ordynator ma dostęp do modułów lekarza
+  // Dostęp do modułów lekarza
   const doctorAccess =
     role === 'DOCTOR' ||
     role === 'HEAD_DOCTOR'
+
+  // Dostęp do modułu pacjentów
+  const patientAccess = [
+    'DOCTOR',
+    'HEAD_DOCTOR',
+    'NURSE',
+    'ADMIN'
+  ].includes(role)
+
+  // Przełączenie sekcji menu
+  function navigate(event, section) {
+    event.preventDefault()
+    onSectionChange(section)
+  }
 
   return (
     <div className="dashboard">
@@ -47,26 +64,73 @@ export default function DashboardLayout({
           MediFlow
         </h1>
 
-        <nav className="sidebar-nav">
+        <nav
+          className="sidebar-nav"
+          aria-label="Menu główne"
+        >
 
-          <a href="#dashboard">
+          <a
+            href="#dashboard"
+            aria-current={
+              activeSection === 'dashboard'
+                ? 'page'
+                : undefined
+            }
+            onClick={event =>
+              navigate(event, 'dashboard')
+            }
+          >
             Pulpit
           </a>
 
-          <a href="#tasks">
+          <a
+            href="#tasks"
+            aria-current={
+              activeSection === 'tasks'
+                ? 'page'
+                : undefined
+            }
+            onClick={event =>
+              navigate(event, 'tasks')
+            }
+          >
             Zadania
           </a>
 
-          {doctorAccess && (
-            <>
-              <a href="#patients">
-                Pacjenci
-              </a>
+          {patientAccess && (
 
-              <a href="#calendar">
-                Kalendarz
-              </a>
-            </>
+            <a
+              href="#patients"
+              aria-current={
+                activeSection === 'patients'
+                  ? 'page'
+                  : undefined
+              }
+              onClick={event =>
+                navigate(event, 'patients')
+              }
+            >
+              Pacjenci
+            </a>
+
+          )}
+
+          {doctorAccess && (
+
+            <a
+              href="#calendar"
+              aria-current={
+                activeSection === 'calendar'
+                  ? 'page'
+                  : undefined
+              }
+              onClick={event =>
+                navigate(event, 'calendar')
+              }
+            >
+              Kalendarz
+            </a>
+
           )}
 
         </nav>
@@ -112,6 +176,7 @@ export default function DashboardLayout({
           </p>
 
           {hospitals.length > 1 && (
+
             <select
               value={activeHospital?.hospitalId ?? ''}
               onChange={event =>
@@ -121,15 +186,20 @@ export default function DashboardLayout({
               }
               aria-label="Wybierz szpital"
             >
+
               {hospitals.map(hospital => (
+
                 <option
                   key={hospital.hospitalId}
                   value={hospital.hospitalId}
                 >
                   {hospital.hospitalName}
                 </option>
+
               ))}
+
             </select>
+
           )}
 
         </header>

@@ -29,6 +29,8 @@ export default function TaskList({
 }) {
   const [tasks, setTasks] = useState([])
   const [wards, setWards] = useState([])
+  const [patients, setPatients] = useState([])
+
   const [filterWardId, setFilterWardId] = useState('')
 
   const [loading, setLoading] = useState(true)
@@ -40,6 +42,14 @@ export default function TaskList({
 
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+
+  // Role mogące korzystać z listy pacjentów
+  const canReadPatients = [
+    'DOCTOR',
+    'HEAD_DOCTOR',
+    'NURSE',
+    'ADMIN'
+  ].includes(role)
 
   // Odświeżenie listy zadań
   async function reload() {
@@ -54,19 +64,21 @@ export default function TaskList({
     setTasks(data)
   }
 
-  // Pobranie zadań i oddziałów
+  // Pobranie zadań, oddziałów i dostępnych pacjentów
   useEffect(() => {
     if (!hospitalId) {
       setTasks([])
       setWards([])
+      setPatients([])
       setLoading(false)
       return
     }
 
-    let active = true
+    const controller = new AbortController()
 
     setTasks([])
     setWards([])
+    setPatients([])
     setFilterWardId('')
     setEditingId(null)
     setHistoryId(null)
@@ -75,12 +87,18 @@ export default function TaskList({
     setError('')
     setNotice('')
 
-    Promise.all([
-      apiRequest(`/api/hospitals/${hospitalId}/tasks`),
-      apiRequest(`/api/hospitals/${hospitalId}/wards`)
-    ])
-      .then(([taskData, wardData]) => {
-        if (!active) return
+    async function loadData() {
+      try {
+        const [taskData, wardData] = await Promise.all([
+          apiRequest(
+            `/api/hospitals/${hospitalId}/tasks`,
+            { signal: controller.signal }
+          ),
+          apiRequest(
+            `/api/hospitals/${hospitalId}/wards`,
+            { signal: controller.signal }
+          )
+        ])
 
         if (
           !Array.isArray(taskData) ||
@@ -89,24 +107,74 @@ export default function TaskList({
           throw new Error('Nieprawidłowa odpowiedź API.')
         }
 
-        setTasks(taskData)
-        setWards(wardData)
-      })
-      .catch(err => {
-        if (active) {
+        if (!controller.signal.aborted) {
+          setTasks(taskData)
+          setWards(wardData)
+        }
+
+        // Dane pacjentów pobieramy tylko dla uprawnionych ról
+        if (canReadPatients) {
+          try {
+            const patientData = await apiRequest(
+              `/api/hospitals/${hospitalId}/patients`,
+              { signal: controller.signal }
+            )
+
+            if (!Array.isArray(patientData)) {
+              throw new Error('Nieprawidłowa lista pacjentów.')
+            }
+
+            if (!controller.signal.aborted) {
+              setPatients(patientData)
+            }
+          } catch (err) {
+            if (
+              err.name !== 'AbortError' &&
+              !controller.signal.aborted
+            ) {
+              // Lista zadań działa również bez danych pacjentów
+              setPatients([])
+            }
+          }
+        }
+      } catch (err) {
+        if (
+          err.name !== 'AbortError' &&
+          !controller.signal.aborted
+        ) {
           setError(err.message)
         }
-      })
-      .finally(() => {
-        if (active) {
+      } finally {
+        if (!controller.signal.aborted) {
           setLoading(false)
         }
-      })
-
-    return () => {
-      active = false
+      }
     }
-  }, [hospitalId])
+
+    loadData()
+
+    return () => controller.abort()
+  }, [hospitalId, canReadPatients])
+
+  // Powiązanie hospitalizacji z dostępnym pacjentem
+  const patientsByStayId = new Map(
+    patients.map(patient => [
+      Number(patient.stayId),
+      patient
+    ])
+  )
+
+  if (!hospitalId) {
+    return <p>Nie masz przypisanego szpitala.</p>
+  }
+
+  // Filtrowanie po oddziale
+  const visibleTasks = filterWardId
+    ? tasks.filter(
+        task =>
+          String(task.targetWardId) === filterWardId
+      )
+    : tasks
 
   // Przyjęcie, wykonanie lub anulowanie
   async function perform(taskId, action, successText) {
@@ -117,9 +185,7 @@ export default function TaskList({
     try {
       await apiRequest(
         `/api/hospitals/${hospitalId}/tasks/${taskId}/${action}`,
-        {
-          method: 'POST'
-        }
+        { method: 'POST' }
       )
 
       await reload()
@@ -127,7 +193,6 @@ export default function TaskList({
       setHistoryId(null)
       setHistory([])
       setNotice(successText)
-
     } catch (err) {
       setError(err.message)
     } finally {
@@ -151,7 +216,6 @@ export default function TaskList({
 
       setHistory(Array.isArray(entries) ? entries : [])
       setHistoryId(taskId)
-
     } catch (err) {
       setError(err.message)
     }
@@ -168,22 +232,10 @@ export default function TaskList({
       setHistoryId(null)
       setHistory([])
       setNotice('Zapisano zmiany zadania.')
-
     } catch (err) {
       setError(err.message)
     }
   }
-
-  if (!hospitalId) {
-    return <p>Nie masz przypisanego szpitala.</p>
-  }
-
-  // Filtrowanie po oddziale
-  const visibleTasks = filterWardId
-    ? tasks.filter(
-        task => String(task.targetWardId) === filterWardId
-      )
-    : tasks
 
   return (
     <section className="task-list">
@@ -226,7 +278,7 @@ export default function TaskList({
         </p>
       )}
 
-      {!loading && visibleTasks.length === 0 && (
+      {!loading && !error && visibleTasks.length === 0 && (
         <p>Brak zadań.</p>
       )}
 
@@ -263,6 +315,11 @@ export default function TaskList({
             Number(ward.id) === Number(task.targetWardId)
         )?.name
 
+        // Pacjent powiązany z hospitalizacją
+        const patient = task.hospitalStayId != null
+          ? patientsByStayId.get(Number(task.hospitalStayId))
+          : null
+
         const busy = busyId !== null
 
         return (
@@ -284,6 +341,15 @@ export default function TaskList({
               <strong>Oddział:</strong>{' '}
               {wardName ?? `#${task.targetWardId}`}
             </p>
+
+            {task.hospitalStayId != null && (
+              <p>
+                <strong>Pacjent:</strong>{' '}
+                {patient
+                  ? `${patient.firstName} ${patient.lastName}`
+                  : `Hospitalizacja #${task.hospitalStayId}`}
+              </p>
+            )}
 
             <p>
               <strong>Przeznaczone dla:</strong>{' '}
@@ -330,9 +396,7 @@ export default function TaskList({
                     disabled={busy}
                     onClick={() => {
                       if (
-                        window.confirm(
-                          'Anulować to zadanie?'
-                        )
+                        window.confirm('Anulować to zadanie?')
                       ) {
                         perform(
                           task.id,

@@ -18,7 +18,7 @@ public class TaskService {
     private final JdbcTemplate jdbc;
     private final HospitalAccessService hospitalAccessService;
 
-    // Wstrzyknięcie obsługi PostgreSQL i dostępu do szpitali
+    // WstrzykniÄ™cie obsĹ‚ugi PostgreSQL i dostÄ™pu do szpitali
     public TaskService(
             JdbcTemplate jdbc,
             HospitalAccessService hospitalAccessService
@@ -34,7 +34,7 @@ public class TaskService {
         );
     }
 
-    // Pobranie ID aktywnego użytkownika
+    // Pobranie ID aktywnego uĹĽytkownika
     private Long getUserId(String username) {
 
         List<Long> ids = jdbc.queryForList(
@@ -58,7 +58,7 @@ public class TaskService {
         return ids.get(0);
     }
 
-    // Sprawdzenie dostępu do szpitala przez HospitalAccessService
+    // Sprawdzenie dostÄ™pu do szpitala przez HospitalAccessService
     private void requireHospitalAccess(
             String username,
             Long hospitalId
@@ -69,12 +69,12 @@ public class TaskService {
         )) {
             throw new ResponseStatusException(
                     HttpStatus.FORBIDDEN,
-                    "Brak dostępu do wskazanego szpitala"
+                    "Brak dostÄ™pu do wskazanego szpitala"
             );
         }
     }
 
-    // Sprawdzenie, czy oddział należy do wskazanego szpitala
+    // Sprawdzenie, czy oddziaĹ‚ naleĹĽy do wskazanego szpitala
     private void validateWard(
             Long hospitalId,
             Long wardId
@@ -95,12 +95,12 @@ public class TaskService {
         if (!valid) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Nieprawidłowy oddział docelowy"
+                    "NieprawidĹ‚owy oddziaĹ‚ docelowy"
             );
         }
     }
 
-    // Sprawdzenie, czy użytkownik jest autorem zadania
+    // Sprawdzenie, czy uĹĽytkownik jest autorem zadania
     private boolean isCreator(
             Long userId,
             Long hospitalId,
@@ -122,7 +122,7 @@ public class TaskService {
         );
     }
 
-    // Zablokowanie operacji, jeśli użytkownik nie jest autorem
+    // Zablokowanie operacji, jeĹ›li uĹĽytkownik nie jest autorem
     private void requireCreator(
             Long userId,
             Long hospitalId,
@@ -131,12 +131,12 @@ public class TaskService {
         if (!isCreator(userId, hospitalId, taskId)) {
             throw new ResponseStatusException(
                     HttpStatus.FORBIDDEN,
-                    "Tylko autor może zmienić zadanie"
+                    "Tylko autor moĹĽe zmieniÄ‡ zadanie"
             );
         }
     }
 
-    // Sprawdzenie roli odbiorcy i przypisania pracownika do oddziału.Ordynator może również wykonywać zadania przeznaczone dla lekarza
+    // Sprawdzenie roli odbiorcy i przypisania pracownika do oddziaĹ‚u.Ordynator moĹĽe rĂłwnieĹĽ wykonywaÄ‡ zadania przeznaczone dla lekarza
     private boolean canReceive(
             Long userId,
             Long hospitalId,
@@ -186,13 +186,13 @@ public class TaskService {
         );
     }
 
-    // Dane roli i oddziału zapisywane podczas zdarzenia
+    // Dane roli i oddziaĹ‚u zapisywane podczas zdarzenia
     private record ActorContext(
             String roleCode,
             String wardName
     ) {}
 
-    // Pobranie roli pracownika oraz oddziału docelowego zadania.Korzysta z tabel staff_assignments, roles, tasks i wards
+    // Pobranie roli pracownika oraz oddziaĹ‚u docelowego zadania.Korzysta z tabel staff_assignments, roles, tasks i wards
     private ActorContext getActorContext(
             Long userId,
             Long taskId
@@ -246,7 +246,7 @@ public class TaskService {
         );
     }
 
-    // Zapisanie zmiany statusu w task_status_history.Korzysta z getActorContext, aby zachować rolę i oddział
+    // Zapisanie zmiany statusu w task_status_history.Korzysta z getActorContext, aby zachowaÄ‡ rolÄ™ i oddziaĹ‚
     private void saveStatus(
             Long taskId,
             String status,
@@ -273,7 +273,7 @@ public class TaskService {
         );
     }
 
-    // Tworzenie zadania i przypisanie ról uprawnionych do wykonania.Sprawdza użytkownika, szpital, oddział i ewentualną hospitalizację
+    // Tworzenie zadania i przypisanie rĂłl uprawnionych do wykonania.Sprawdza uĹĽytkownika, szpital, oddziaĹ‚ i ewentualnÄ… hospitalizacjÄ™
     // Zapisuje dane w tasks, task_target_roles i task_status_history
     @Transactional
     public Long createTask(
@@ -320,14 +320,14 @@ public class TaskService {
         if (!canCreate) {
             throw new ResponseStatusException(
                     HttpStatus.FORBIDDEN,
-                    "Brak uprawnień do tworzenia zadań"
+                    "Brak uprawnieĹ„ do tworzenia zadaĹ„"
             );
         }
 
         validateWard(hospitalId, targetWardId);
 
         if (hospitalStayId != null) {
-
+            // Sprawdzenie poprawnoĹ›ci i aktywnoĹ›ci hospitalizacji
             boolean validStay = exists(
                     """
                     SELECT EXISTS (
@@ -345,10 +345,57 @@ public class TaskService {
             if (!validStay) {
                 throw new ResponseStatusException(
                         HttpStatus.BAD_REQUEST,
-                        "Nieprawidłowa hospitalizacja"
+                        "NieprawidĹ‚owa hospitalizacja"
+                );
+            }
+
+            // Sprawdzenie dostÄ™pu pracownika do hospitalizacji
+            boolean canAccessStay = exists(
+                    """
+                    SELECT EXISTS (
+                        SELECT 1
+                        FROM hospital_stays hs
+
+                        JOIN staff_assignments sa
+                          ON sa.hospital_id = hs.hospital_id
+
+                        JOIN staff_wards sw
+                          ON sw.staff_assignment_id = sa.id
+                         AND sw.hospital_id = hs.hospital_id
+
+                        JOIN roles r
+                          ON r.id = sa.role_id
+
+                        WHERE hs.id = ?
+                          AND hs.hospital_id = ?
+                          AND sa.user_id = ?
+                          AND sa.active = TRUE
+
+                          AND r.code IN (
+                              'DOCTOR',
+                              'HEAD_DOCTOR',
+                              'NURSE'
+                          )
+
+                          AND (
+                              sw.ward_id = hs.home_ward_id
+                              OR sw.ward_id = hs.current_ward_id
+                          )
+                    )
+                    """,
+                    hospitalStayId,
+                    hospitalId,
+                    userId
+            );
+
+            if (!canAccessStay) {
+                throw new ResponseStatusException(
+                        HttpStatus.FORBIDDEN,
+                        "Brak dostÄ™pu do hospitalizacji pacjenta"
                 );
             }
         }
+
 
         if (title == null
                 || title.isBlank()
@@ -356,14 +403,14 @@ public class TaskService {
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Nieprawidłowy tytuł"
+                    "NieprawidĹ‚owy tytuĹ‚"
             );
         }
 
         if (targetRoles == null || targetRoles.isEmpty()) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Wybierz role odbiorców"
+                    "Wybierz role odbiorcĂłw"
             );
         }
 
@@ -383,7 +430,7 @@ public class TaskService {
             if (!allowedRoles.contains(role)) {
                 throw new ResponseStatusException(
                         HttpStatus.BAD_REQUEST,
-                        "Nieprawidłowa rola: " + role
+                        "NieprawidĹ‚owa rola: " + role
                 );
             }
 
@@ -451,7 +498,7 @@ public class TaskService {
         return taskId;
     }
 
-    // Przyjęcie otwartego zadania przez uprawnionego pracownika.Korzysta z canReceive i zapisuje status IN_PROGRESS
+    // PrzyjÄ™cie otwartego zadania przez uprawnionego pracownika.Korzysta z canReceive i zapisuje status IN_PROGRESS
     @Transactional
     public void acceptTask(
             String username,
@@ -465,7 +512,7 @@ public class TaskService {
         if (!canReceive(userId, hospitalId, taskId)) {
             throw new ResponseStatusException(
                     HttpStatus.FORBIDDEN,
-                    "Brak uprawnień do przyjęcia zadania"
+                    "Brak uprawnieĹ„ do przyjÄ™cia zadania"
             );
         }
 
@@ -494,7 +541,7 @@ public class TaskService {
         saveStatus(taskId, "IN_PROGRESS", userId);
     }
 
-    // Anulowanie własnego zadania, jeśli ma status OPEN.Zmienia status w tasks i zapisuje zdarzenie w historii
+    // Anulowanie wĹ‚asnego zadania, jeĹ›li ma status OPEN.Zmienia status w tasks i zapisuje zdarzenie w historii
     @Transactional
     public void cancelTask(
             String username,
@@ -522,7 +569,7 @@ public class TaskService {
         if (changed != 1) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
-                    "Anulować można tylko otwarte zadanie"
+                    "AnulowaÄ‡ moĹĽna tylko otwarte zadanie"
             );
         }
 
@@ -536,7 +583,7 @@ public class TaskService {
             Long targetWardId
     ) {}
 
-    // Edycja własnego otwartego zadania.Pobiera poprzednie dane i zapisuje zmianę w task_change_history
+    // Edycja wĹ‚asnego otwartego zadania.Pobiera poprzednie dane i zapisuje zmianÄ™ w task_change_history
     @Transactional
     public void editTask(
             String username,
@@ -560,7 +607,7 @@ public class TaskService {
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Nieprawidłowy tytuł"
+                    "NieprawidĹ‚owy tytuĹ‚"
             );
         }
 
@@ -648,7 +695,7 @@ public class TaskService {
         );
     }
 
-    // Zakończenie zadania przez osobę, która wcześniej je przyjęła .Zapisuje COMPLETED, completed_by i completed_at
+    // ZakoĹ„czenie zadania przez osobÄ™, ktĂłra wczeĹ›niej je przyjÄ™Ĺ‚a .Zapisuje COMPLETED, completed_by i completed_at
     @Transactional
     public void completeTask(
             String username,
@@ -662,7 +709,7 @@ public class TaskService {
         if (!canReceive(userId, hospitalId, taskId)) {
             throw new ResponseStatusException(
                     HttpStatus.FORBIDDEN,
-                    "Brak uprawnień do wykonania zadania"
+                    "Brak uprawnieĹ„ do wykonania zadania"
             );
         }
 
@@ -686,14 +733,14 @@ public class TaskService {
         if (updated != 1) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
-                    "Zadanie nie jest przyjęte przez tego użytkownika"
+                    "Zadanie nie jest przyjÄ™te przez tego uĹĽytkownika"
             );
         }
 
         saveStatus(taskId, "COMPLETED", userId);
     }
 
-    // Dane jednego zadania wysyłane do React
+    // Dane jednego zadania wysyĹ‚ane do React
     public record TaskSummary(
             Long id,
             Long hospitalStayId,
@@ -709,8 +756,8 @@ public class TaskService {
             List<String> targetRoles
     ) {}
 
-    // Pobranie zadań widocznych dla pracownika w wybranym szpitalu .Korzysta z tasks, users, staff_assignments i task_target_roles
-    // Autor widzi własne zadania, odbiorca tylko zadania dla swojej roli i oddziału
+    // Pobranie zadaĹ„ widocznych dla pracownika w wybranym szpitalu .Korzysta z tasks, users, staff_assignments i task_target_roles
+    // Autor widzi wĹ‚asne zadania, odbiorca tylko zadania dla swojej roli i oddziaĹ‚u
     @Transactional(readOnly = true)
     public List<TaskSummary> getVisibleTasks(
             String username,
@@ -841,8 +888,8 @@ public class TaskService {
             String wardName
     ) {}
 
-    // Pobranie połączonej historii statusów i edycji zadania .Odczytuje task_status_history,
-    //task_change_history oraz usersDostęp ma autor zadania lub uprawniony odbiorca
+    // Pobranie poĹ‚Ä…czonej historii statusĂłw i edycji zadania .Odczytuje task_status_history,
+    //task_change_history oraz usersDostÄ™p ma autor zadania lub uprawniony odbiorca
     @Transactional(readOnly = true)
     public List<TaskHistoryEntry> getHistory(
             String username,
@@ -860,7 +907,7 @@ public class TaskService {
         if (!allowed) {
             throw new ResponseStatusException(
                     HttpStatus.FORBIDDEN,
-                    "Brak dostępu do historii zadania"
+                    "Brak dostÄ™pu do historii zadania"
             );
         }
 

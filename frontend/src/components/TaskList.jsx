@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import TaskForm from './TaskForm'
-import './TaskPanel.css'
 import { apiRequest } from '../api/request'
+import './TaskPanel.css'
 
+// Nazwy statusów
 const statusLabels = {
   OPEN: 'Nowe',
   IN_PROGRESS: 'W trakcie',
@@ -11,6 +12,16 @@ const statusLabels = {
   EDITED: 'Edycja'
 }
 
+// Nazwy ról
+const roleLabels = {
+  DOCTOR: 'Lekarz',
+  HEAD_DOCTOR: 'Ordynator',
+  NURSE: 'Pielęgniarka',
+  TECHNICIAN: 'Technik',
+  ADMIN: 'Administrator'
+}
+
+// Lista zadań pracownika
 export default function TaskList({
   hospitalId,
   userId,
@@ -30,6 +41,7 @@ export default function TaskList({
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
+  // Odświeżenie listy zadań
   async function reload() {
     const data = await apiRequest(
       `/api/hospitals/${hospitalId}/tasks`
@@ -42,9 +54,11 @@ export default function TaskList({
     setTasks(data)
   }
 
+  // Pobranie zadań i oddziałów
   useEffect(() => {
     if (!hospitalId) {
       setTasks([])
+      setWards([])
       setLoading(false)
       return
     }
@@ -54,19 +68,24 @@ export default function TaskList({
     setTasks([])
     setWards([])
     setFilterWardId('')
+    setEditingId(null)
+    setHistoryId(null)
+    setHistory([])
     setLoading(true)
     setError('')
+    setNotice('')
 
     Promise.all([
       apiRequest(`/api/hospitals/${hospitalId}/tasks`),
       apiRequest(`/api/hospitals/${hospitalId}/wards`)
     ])
       .then(([taskData, wardData]) => {
-        if (!active) {
-          return
-        }
+        if (!active) return
 
-        if (!Array.isArray(taskData) || !Array.isArray(wardData)) {
+        if (
+          !Array.isArray(taskData) ||
+          !Array.isArray(wardData)
+        ) {
           throw new Error('Nieprawidłowa odpowiedź API.')
         }
 
@@ -89,6 +108,7 @@ export default function TaskList({
     }
   }, [hospitalId])
 
+  // Przyjęcie, wykonanie lub anulowanie
   async function perform(taskId, action, successText) {
     setBusyId(taskId)
     setError('')
@@ -105,6 +125,7 @@ export default function TaskList({
       await reload()
 
       setHistoryId(null)
+      setHistory([])
       setNotice(successText)
 
     } catch (err) {
@@ -114,6 +135,7 @@ export default function TaskList({
     }
   }
 
+  // Pobranie historii zadania
   async function showHistory(taskId) {
     if (historyId === taskId) {
       setHistoryId(null)
@@ -135,6 +157,7 @@ export default function TaskList({
     }
   }
 
+  // Odświeżenie po edycji
   async function savedEdit() {
     setEditingId(null)
     setError('')
@@ -143,6 +166,7 @@ export default function TaskList({
       await reload()
 
       setHistoryId(null)
+      setHistory([])
       setNotice('Zapisano zmiany zadania.')
 
     } catch (err) {
@@ -154,13 +178,7 @@ export default function TaskList({
     return <p>Nie masz przypisanego szpitala.</p>
   }
 
-  const staffRole = [
-    'DOCTOR',
-    'HEAD_DOCTOR',
-    'NURSE',
-    'TECHNICIAN'
-  ].includes(role)
-
+  // Filtrowanie po oddziale
   const visibleTasks = filterWardId
     ? tasks.filter(
         task => String(task.targetWardId) === filterWardId
@@ -176,7 +194,6 @@ export default function TaskList({
 
       <select
         id="task-ward-filter"
-
         value={filterWardId}
         onChange={event =>
           setFilterWardId(event.target.value)
@@ -215,17 +232,31 @@ export default function TaskList({
 
       {!loading && visibleTasks.map(task => {
 
+        // Sprawdzenie autora
         const mine =
           userId != null &&
           Number(task.createdBy) === Number(userId)
 
+        // Sprawdzenie wykonawcy
         const acceptedByMe =
           userId != null &&
           Number(task.acceptedBy) === Number(userId)
 
+        // Uprawnienia do edycji
         const canManage =
           mine &&
           ['DOCTOR', 'HEAD_DOCTOR', 'NURSE'].includes(role)
+
+        // Uprawnienia do przyjęcia
+        const canAccept =
+          task.status === 'OPEN' &&
+          (
+            task.targetRoles?.includes(role) ||
+            (
+              role === 'HEAD_DOCTOR' &&
+              task.targetRoles?.includes('DOCTOR')
+            )
+          )
 
         const wardName = wards.find(
           ward =>
@@ -235,7 +266,10 @@ export default function TaskList({
         const busy = busyId !== null
 
         return (
-          <article className="task-card" key={task.id}>
+          <article
+            className="task-card"
+            key={task.id}
+          >
 
             <h4>
               {task.title ?? `Zadanie ${task.id}`}
@@ -250,6 +284,30 @@ export default function TaskList({
               <strong>Oddział:</strong>{' '}
               {wardName ?? `#${task.targetWardId}`}
             </p>
+
+            <p>
+              <strong>Przeznaczone dla:</strong>{' '}
+              {task.targetRoles?.length
+                ? task.targetRoles.map(
+                    targetRole =>
+                      roleLabels[targetRole] ?? targetRole
+                  ).join(', ')
+                : 'Nie określono'}
+            </p>
+
+            <p>
+              <strong>Zlecił:</strong>{' '}
+              {task.creatorName ??
+                `Użytkownik #${task.createdBy}`}
+            </p>
+
+            {task.acceptedBy != null && (
+              <p>
+                <strong>Przyjął:</strong>{' '}
+                {task.acceptedByName ??
+                  `Użytkownik #${task.acceptedBy}`}
+              </p>
+            )}
 
             {task.description && (
               <p>{task.description}</p>
@@ -271,7 +329,11 @@ export default function TaskList({
                     type="button"
                     disabled={busy}
                     onClick={() => {
-                      if (window.confirm('Anulować to zadanie?')) {
+                      if (
+                        window.confirm(
+                          'Anulować to zadanie?'
+                        )
+                      ) {
                         perform(
                           task.id,
                           'cancel',
@@ -285,7 +347,7 @@ export default function TaskList({
                 </>
               )}
 
-              {task.status === 'OPEN' && staffRole && (
+              {canAccept && (
                 <button
                   type="button"
                   disabled={busy}
@@ -301,21 +363,22 @@ export default function TaskList({
                 </button>
               )}
 
-              {task.status === 'IN_PROGRESS' && acceptedByMe && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() =>
-                    perform(
-                      task.id,
-                      'complete',
-                      'Zadanie wykonane.'
-                    )
-                  }
-                >
-                  Wykonano
-                </button>
-              )}
+              {task.status === 'IN_PROGRESS' &&
+                acceptedByMe && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      perform(
+                        task.id,
+                        'complete',
+                        'Zadanie wykonane.'
+                      )
+                    }
+                  >
+                    Wykonano
+                  </button>
+                )}
 
               <button
                 type="button"
@@ -349,9 +412,14 @@ export default function TaskList({
                 ) : (
                   <ul>
                     {history.map((entry, index) => (
-                      <li key={`${entry.changedAt}-${index}`}>
+                      <li
+                        key={`${entry.changedAt}-${index}`}
+                      >
 
-                        {statusLabels[entry.action] ?? entry.action}
+                        <strong>
+                          {statusLabels[entry.action] ??
+                            entry.action}
+                        </strong>
 
                         {' — '}
 
@@ -359,9 +427,26 @@ export default function TaskList({
                           entry.changedAt
                         ).toLocaleString('pl-PL')}
 
-                        {' — użytkownik #'}
+                        <div className="task-history-actor">
 
-                        {entry.changedBy}
+                          {entry.actorRole
+                            ? `${
+                                roleLabels[entry.actorRole] ??
+                                entry.actorRole
+                              } `
+                            : ''}
+
+                          {entry.actorName ??
+                            `Użytkownik #${entry.changedBy}`}
+
+                          {entry.wardName && (
+                            <span>
+                              {' — '}
+                              {entry.wardName}
+                            </span>
+                          )}
+
+                        </div>
 
                       </li>
                     ))}

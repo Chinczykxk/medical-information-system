@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.OffsetDateTime;
+import java.util.Arrays;
 import java.util.List;
 
 @Service
@@ -17,6 +18,7 @@ public class TaskService {
     private final JdbcTemplate jdbc;
     private final HospitalAccessService hospitalAccessService;
 
+    // Wstrzyknięcie obsługi PostgreSQL i dostępu do szpitali
     public TaskService(
             JdbcTemplate jdbc,
             HospitalAccessService hospitalAccessService
@@ -25,14 +27,14 @@ public class TaskService {
         this.hospitalAccessService = hospitalAccessService;
     }
 
-    // Sprawdzenie, czy zapytanie SQL zwraca TRUE
+
     private boolean exists(String sql, Object... params) {
         return Boolean.TRUE.equals(
                 jdbc.queryForObject(sql, Boolean.class, params)
         );
     }
 
-    // Pobranie ID zalogowanego użytkownika
+    // Pobranie ID aktywnego użytkownika
     private Long getUserId(String username) {
 
         List<Long> ids = jdbc.queryForList(
@@ -56,7 +58,7 @@ public class TaskService {
         return ids.get(0);
     }
 
-    // Sprawdzenie dostępu do szpitala
+    // Sprawdzenie dostępu do szpitala przez HospitalAccessService
     private void requireHospitalAccess(
             String username,
             Long hospitalId
@@ -72,7 +74,7 @@ public class TaskService {
         }
     }
 
-    // Sprawdzenie, czy oddział należy do szpitala
+    // Sprawdzenie, czy oddział należy do wskazanego szpitala
     private void validateWard(
             Long hospitalId,
             Long wardId
@@ -120,6 +122,7 @@ public class TaskService {
         );
     }
 
+    // Zablokowanie operacji, jeśli użytkownik nie jest autorem
     private void requireCreator(
             Long userId,
             Long hospitalId,
@@ -133,7 +136,7 @@ public class TaskService {
         }
     }
 
-    // Sprawdzenie roli odbiorcy i przypisania do oddziału
+    // Sprawdzenie roli odbiorcy i przypisania pracownika do oddziału.Ordynator może również wykonywać zadania przeznaczone dla lekarza
     private boolean canReceive(
             Long userId,
             Long hospitalId,
@@ -148,6 +151,9 @@ public class TaskService {
                     JOIN staff_assignments sa
                       ON sa.hospital_id = t.hospital_id
 
+                    JOIN roles staff_role
+                      ON staff_role.id = sa.role_id
+
                     JOIN staff_wards sw
                       ON sw.staff_assignment_id = sa.id
                      AND sw.hospital_id = t.hospital_id
@@ -155,12 +161,23 @@ public class TaskService {
 
                     JOIN task_target_roles tr
                       ON tr.task_id = t.id
-                     AND tr.role_id = sa.role_id
+
+                    JOIN roles target_role
+                      ON target_role.id = tr.role_id
 
                     WHERE t.id = ?
                       AND t.hospital_id = ?
                       AND sa.user_id = ?
                       AND sa.active = TRUE
+
+                      AND (
+                          staff_role.id = target_role.id
+
+                          OR (
+                              staff_role.code = 'HEAD_DOCTOR'
+                              AND target_role.code = 'DOCTOR'
+                          )
+                      )
                 )
                 """,
                 taskId,
@@ -169,31 +186,95 @@ public class TaskService {
         );
     }
 
-    // Rejestrowanie zmiany statusu
+    // Dane roli i oddziału zapisywane podczas zdarzenia
+    private record ActorContext(
+            String roleCode,
+            String wardName
+    ) {}
+
+    // Pobranie roli pracownika oraz oddziału docelowego zadania.Korzysta z tabel staff_assignments, roles, tasks i wards
+    private ActorContext getActorContext(
+            Long userId,
+            Long taskId
+    ) {
+        return jdbc.queryForObject(
+                """
+                SELECT
+                    (
+                        SELECT r.code
+                        FROM staff_assignments sa
+
+                        JOIN roles r
+                          ON r.id = sa.role_id
+
+                        WHERE sa.user_id = ?
+                          AND sa.hospital_id = t.hospital_id
+                          AND sa.active = TRUE
+
+                        ORDER BY
+                            CASE
+                                WHEN EXISTS (
+                                    SELECT 1
+                                    FROM task_target_roles tr
+                                    WHERE tr.task_id = t.id
+                                      AND tr.role_id = sa.role_id
+                                )
+                                THEN 0
+                                ELSE 1
+                            END,
+                            sa.id
+
+                        LIMIT 1
+                    ) AS role_code,
+
+                    w.name AS ward_name
+
+                FROM tasks t
+
+                JOIN wards w
+                  ON w.id = t.target_ward_id
+                 AND w.hospital_id = t.hospital_id
+
+                WHERE t.id = ?
+                """,
+                (rs, rowNum) -> new ActorContext(
+                        rs.getString("role_code"),
+                        rs.getString("ward_name")
+                ),
+                userId,
+                taskId
+        );
+    }
+
+    // Zapisanie zmiany statusu w task_status_history.Korzysta z getActorContext, aby zachować rolę i oddział
     private void saveStatus(
             Long taskId,
             String status,
             Long userId
     ) {
+        ActorContext actor = getActorContext(userId, taskId);
+
         jdbc.update(
                 """
                 INSERT INTO task_status_history (
                     task_id,
                     status,
-                    changed_by
+                    changed_by,
+                    actor_role_code,
+                    event_ward_name
                 )
-                VALUES (?, ?, ?)
+                VALUES (?, ?, ?, ?, ?)
                 """,
                 taskId,
                 status,
-                userId
+                userId,
+                actor.roleCode(),
+                actor.wardName()
         );
     }
 
-    // ==================================================
-    // TWORZENIE ZADANIA
-    // ==================================================
-
+    // Tworzenie zadania i przypisanie ról uprawnionych do wykonania.Sprawdza użytkownika, szpital, oddział i ewentualną hospitalizację
+    // Zapisuje dane w tasks, task_target_roles i task_status_history
     @Transactional
     public Long createTask(
             String username,
@@ -224,7 +305,12 @@ public class TaskService {
                     WHERE sa.user_id = ?
                       AND sa.hospital_id = ?
                       AND sa.active = TRUE
-                      AND r.code IN ('DOCTOR', 'NURSE')
+
+                      AND r.code IN (
+                          'DOCTOR',
+                          'HEAD_DOCTOR',
+                          'NURSE'
+                      )
                 )
                 """,
                 userId,
@@ -287,6 +373,7 @@ public class TaskService {
 
         List<String> allowedRoles = List.of(
                 "DOCTOR",
+                "HEAD_DOCTOR",
                 "NURSE",
                 "TECHNICIAN"
         );
@@ -364,10 +451,7 @@ public class TaskService {
         return taskId;
     }
 
-    // ==================================================
-    // PRZYJMOWANIE ZADANIA
-    // ==================================================
-
+    // Przyjęcie otwartego zadania przez uprawnionego pracownika.Korzysta z canReceive i zapisuje status IN_PROGRESS
     @Transactional
     public void acceptTask(
             String username,
@@ -410,10 +494,7 @@ public class TaskService {
         saveStatus(taskId, "IN_PROGRESS", userId);
     }
 
-    // ==================================================
-    // ANULOWANIE ZADANIA
-    // ==================================================
-
+    // Anulowanie własnego zadania, jeśli ma status OPEN.Zmienia status w tasks i zapisuje zdarzenie w historii
     @Transactional
     public void cancelTask(
             String username,
@@ -448,10 +529,14 @@ public class TaskService {
         saveStatus(taskId, "CANCELLED", userId);
     }
 
-    // ==================================================
-    // EDYCJA ZADANIA
-    // ==================================================
+    // Poprzednie dane zadania potrzebne do zapisania historii edycji
+    private record TaskEditSnapshot(
+            String title,
+            String description,
+            Long targetWardId
+    ) {}
 
+    // Edycja własnego otwartego zadania.Pobiera poprzednie dane i zapisuje zmianę w task_change_history
     @Transactional
     public void editTask(
             String username,
@@ -526,6 +611,8 @@ public class TaskService {
                 hospitalId
         );
 
+        ActorContext actor = getActorContext(userId, taskId);
+
         jdbc.update(
                 """
                 INSERT INTO task_change_history (
@@ -537,10 +624,15 @@ public class TaskService {
                     previous_target_ward_id,
                     new_title,
                     new_description,
-                    new_target_ward_id
+                    new_target_ward_id,
+                    actor_role_code,
+                    event_ward_name
                 )
                 VALUES (
-                    ?, ?, 'EDITED', ?, ?, ?, ?, ?, ?
+                    ?, ?, 'EDITED',
+                    ?, ?, ?,
+                    ?, ?, ?,
+                    ?, ?
                 )
                 """,
                 taskId,
@@ -550,20 +642,13 @@ public class TaskService {
                 previous.targetWardId(),
                 title.trim(),
                 description,
-                targetWardId
+                targetWardId,
+                actor.roleCode(),
+                actor.wardName()
         );
     }
 
-    private record TaskEditSnapshot(
-            String title,
-            String description,
-            Long targetWardId
-    ) {}
-
-    // ==================================================
-    // ZAKOŃCZENIE ZADANIA
-    // ==================================================
-
+    // Zakończenie zadania przez osobę, która wcześniej je przyjęła .Zapisuje COMPLETED, completed_by i completed_at
     @Transactional
     public void completeTask(
             String username,
@@ -608,10 +693,7 @@ public class TaskService {
         saveStatus(taskId, "COMPLETED", userId);
     }
 
-    // ==================================================
-    // POBIERANIE LISTY ZADAŃ
-    // ==================================================
-
+    // Dane jednego zadania wysyłane do React
     public record TaskSummary(
             Long id,
             Long hospitalStayId,
@@ -621,9 +703,14 @@ public class TaskService {
             String status,
             Long createdBy,
             Long completedBy,
-            Long acceptedBy
+            Long acceptedBy,
+            String creatorName,
+            String acceptedByName,
+            List<String> targetRoles
     ) {}
 
+    // Pobranie zadań widocznych dla pracownika w wybranym szpitalu .Korzysta z tasks, users, staff_assignments i task_target_roles
+    // Autor widzi własne zadania, odbiorca tylko zadania dla swojej roli i oddziału
     @Transactional(readOnly = true)
     public List<TaskSummary> getVisibleTasks(
             String username,
@@ -644,58 +731,118 @@ public class TaskService {
                     t.status,
                     t.created_by,
                     t.completed_by,
-                    t.accepted_by
+                    t.accepted_by,
+
+                    creator.first_name || ' ' || creator.last_name
+                        AS creator_name,
+
+                    accepter.first_name || ' ' || accepter.last_name
+                        AS accepted_by_name,
+
+                    COALESCE(
+                        (
+                            SELECT STRING_AGG(
+                                DISTINCT r.code,
+                                ',' ORDER BY r.code
+                            )
+                            FROM task_target_roles tr
+                            JOIN roles r
+                              ON r.id = tr.role_id
+                            WHERE tr.task_id = t.id
+                        ),
+                        ''
+                    ) AS target_roles
+
                 FROM tasks t
+
+                JOIN users creator
+                  ON creator.id = t.created_by
+
+                LEFT JOIN users accepter
+                  ON accepter.id = t.accepted_by
+
                 WHERE t.hospital_id = ?
                   AND EXISTS (
                       SELECT 1
                       FROM staff_assignments sa
+
+                      JOIN roles staff_role
+                        ON staff_role.id = sa.role_id
+
                       WHERE sa.user_id = ?
                         AND sa.hospital_id = t.hospital_id
                         AND sa.active = TRUE
+
                         AND (
                             t.created_by = ?
+
                             OR EXISTS (
                                 SELECT 1
                                 FROM staff_wards sw
+
                                 JOIN task_target_roles tr
                                   ON tr.task_id = t.id
-                                 AND tr.role_id = sa.role_id
+
+                                JOIN roles target_role
+                                  ON target_role.id = tr.role_id
+
                                 WHERE sw.staff_assignment_id = sa.id
                                   AND sw.hospital_id = t.hospital_id
                                   AND sw.ward_id = t.target_ward_id
+
+                                  AND (
+                                      staff_role.id = target_role.id
+
+                                      OR (
+                                          staff_role.code = 'HEAD_DOCTOR'
+                                          AND target_role.code = 'DOCTOR'
+                                      )
+                                  )
                             )
                         )
                   )
+
                 ORDER BY t.created_at DESC, t.id DESC
                 """,
-                (rs, rowNum) -> new TaskSummary(
-                        rs.getLong("id"),
-                        rs.getObject("hospital_stay_id", Long.class),
-                        rs.getLong("target_ward_id"),
-                        rs.getString("title"),
-                        rs.getString("description"),
-                        rs.getString("status"),
-                        rs.getLong("created_by"),
-                        rs.getObject("completed_by", Long.class),
-                        rs.getObject("accepted_by", Long.class)
-                ),
+                (rs, rowNum) -> {
+
+                    String targetRoles = rs.getString("target_roles");
+
+                    return new TaskSummary(
+                            rs.getLong("id"),
+                            rs.getObject("hospital_stay_id", Long.class),
+                            rs.getLong("target_ward_id"),
+                            rs.getString("title"),
+                            rs.getString("description"),
+                            rs.getString("status"),
+                            rs.getLong("created_by"),
+                            rs.getObject("completed_by", Long.class),
+                            rs.getObject("accepted_by", Long.class),
+                            rs.getString("creator_name"),
+                            rs.getString("accepted_by_name"),
+                            targetRoles.isBlank()
+                                    ? List.of()
+                                    : Arrays.asList(targetRoles.split(","))
+                    );
+                },
                 hospitalId,
                 userId,
                 userId
         );
     }
 
-    // ==================================================
-    // HISTORIA ZADANIA
-    // ==================================================
-
+    // Dane pojedynczego wpisu historii zwracane do React
     public record TaskHistoryEntry(
             String action,
             String changedAt,
-            Long changedBy
+            Long changedBy,
+            String actorName,
+            String actorRole,
+            String wardName
     ) {}
 
+    // Pobranie połączonej historii statusów i edycji zadania .Odczytuje task_status_history,
+    //task_change_history oraz usersDostęp ma autor zadania lub uprawniony odbiorca
     @Transactional(readOnly = true)
     public List<TaskHistoryEntry> getHistory(
             String username,
@@ -720,14 +867,23 @@ public class TaskService {
         return jdbc.query(
                 """
                 SELECT
-                    action,
-                    changed_at,
-                    changed_by
+                    h.action,
+                    h.changed_at,
+                    h.changed_by,
+
+                    u.first_name || ' ' || u.last_name
+                        AS actor_name,
+
+                    h.actor_role_code,
+                    h.event_ward_name
+
                 FROM (
                     SELECT
                         status AS action,
                         changed_at,
-                        changed_by
+                        changed_by,
+                        actor_role_code,
+                        event_ward_name
                     FROM task_status_history
                     WHERE task_id = ?
 
@@ -736,11 +892,17 @@ public class TaskService {
                     SELECT
                         action,
                         changed_at,
-                        changed_by
+                        changed_by,
+                        actor_role_code,
+                        event_ward_name
                     FROM task_change_history
                     WHERE task_id = ?
                 ) h
-                ORDER BY changed_at, action
+
+                JOIN users u
+                  ON u.id = h.changed_by
+
+                ORDER BY h.changed_at, h.action
                 """,
                 (rs, rowNum) -> new TaskHistoryEntry(
                         rs.getString("action"),
@@ -748,7 +910,10 @@ public class TaskService {
                                 "changed_at",
                                 OffsetDateTime.class
                         ).toString(),
-                        rs.getLong("changed_by")
+                        rs.getLong("changed_by"),
+                        rs.getString("actor_name"),
+                        rs.getString("actor_role_code"),
+                        rs.getString("event_ward_name")
                 ),
                 taskId,
                 taskId

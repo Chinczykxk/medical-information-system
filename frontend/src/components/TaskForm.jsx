@@ -1,7 +1,15 @@
 import { useEffect, useState } from 'react'
 import { apiRequest } from '../api/request'
 
-// Ten sam formularz obsługuje tworzenie i edycję.
+// Role, do których można skierować zadanie
+const availableRoles = [
+  { code: 'DOCTOR', label: 'Lekarz' },
+  { code: 'HEAD_DOCTOR', label: 'Ordynator' },
+  { code: 'NURSE', label: 'Pielęgniarka' },
+  { code: 'TECHNICIAN', label: 'Technik' }
+]
+
+// Formularz obsługujący tworzenie i edycję zadań
 export default function TaskForm({
   hospitalId,
   task = null,
@@ -10,17 +18,21 @@ export default function TaskForm({
 }) {
   const editing = task !== null
 
+  // Przechowywanie danych formularza w stanie React
   const [title, setTitle] = useState(task?.title ?? '')
-  const [description, setDescription] = useState(task?.description ?? '')
+  const [description, setDescription] = useState(
+    task?.description ?? ''
+  )
   const [wardId, setWardId] = useState(
     String(task?.targetWardId ?? '')
   )
+  const [targetRoles, setTargetRoles] = useState(['NURSE'])
 
-  const [role, setRole] = useState('NURSE')
   const [wards, setWards] = useState([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
+  // Pobranie oddziałów szpitala przez istniejący endpoint API
   useEffect(() => {
     const controller = new AbortController()
 
@@ -43,8 +55,23 @@ export default function TaskForm({
     return () => controller.abort()
   }, [hospitalId])
 
+  // Dodanie lub usunięcie roli z listy odbiorców zadania
+  function toggleRole(roleCode) {
+    setTargetRoles(current =>
+      current.includes(roleCode)
+        ? current.filter(code => code !== roleCode)
+        : [...current, roleCode]
+    )
+  }
+
+  // Wysłanie nowego lub edytowanego zadania do TaskController apiRequest obsługuje CSRF i komunikację z backendem
   async function handleSubmit(event) {
     event.preventDefault()
+
+    if (!editing && targetRoles.length === 0) {
+      setError('Wybierz przynajmniej jedną rolę odbiorcy.')
+      return
+    }
 
     setError('')
     setLoading(true)
@@ -58,7 +85,7 @@ export default function TaskForm({
 
       if (!editing) {
         body.hospitalStayId = null
-        body.targetRoles = [role]
+        body.targetRoles = targetRoles
       }
 
       const url = editing
@@ -81,6 +108,7 @@ export default function TaskForm({
 
   return (
     <form className="task-form" onSubmit={handleSubmit}>
+
       <h3>
         {editing ? 'Edytuj zadanie' : 'Dodaj zadanie'}
       </h3>
@@ -130,34 +158,57 @@ export default function TaskForm({
       />
 
       {!editing && (
-        <>
-          <label htmlFor="task-role">
+        <fieldset
+          style={{
+            border: '1px solid #dce3e9',
+            borderRadius: '8px',
+            padding: '12px',
+            marginBottom: '20px'
+          }}
+        >
+          <legend>
             Kto może wykonać zadanie?
-          </label>
+          </legend>
 
-          <select
-            id="task-role"
-            value={role}
-            onChange={event => setRole(event.target.value)}
-          >
-            <option value="NURSE">
-              Pielęgniarka
-            </option>
+          <p>
+            Możesz wybrać kilka grup pracowników.
+          </p>
 
-            <option value="DOCTOR">
-              Lekarz
-            </option>
+          {availableRoles.map(role => (
+            <label
+              key={role.code}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '10px',
+                marginBottom: '10px',
+                cursor: 'pointer'
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={targetRoles.includes(role.code)}
+                onChange={() => toggleRole(role.code)}
+                style={{
+                  width: 'auto',
+                  margin: 0
+                }}
+              />
 
-            <option value="TECHNICIAN">
-              Technik
-            </option>
-          </select>
-        </>
+              {role.label}
+            </label>
+          ))}
+        </fieldset>
       )}
 
       <button
         type="submit"
-        disabled={loading || !wardId || !title.trim()}
+        disabled={
+          loading ||
+          !wardId ||
+          !title.trim() ||
+          (!editing && targetRoles.length === 0)
+        }
       >
         {loading
           ? 'Zapisywanie...'
@@ -181,6 +232,7 @@ export default function TaskForm({
           {error}
         </p>
       )}
+
     </form>
   )
 }

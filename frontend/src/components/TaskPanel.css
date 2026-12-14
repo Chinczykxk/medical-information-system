@@ -17,9 +17,16 @@
 }
 
 .task-list > select {
-  max-width: 350px;
   display: block;
+  width: 100%;
+  max-width: 350px;
+  padding: 10px 12px;
+  margin-top: 8px;
   margin-bottom: 20px;
+  border: 1px solid #dce3e9;
+  border-radius: 8px;
+  background-color: #fff;
+  font-size: 14px;
 }
 
 .task-card {

@@ -94,3 +94,8 @@ node_modules/
 /frontend/.env.local
 /frontend/.env.*.local
 /frontend-backup/
+# Prywatne pliki dokumentacji medycznej (takze gdy katalog jest w repo)
+/mediflow-storage/
+/uploads/
+**/mediflow-storage/
+**/uploads/

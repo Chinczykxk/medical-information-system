@@ -11,6 +11,14 @@ const statusLabels = {
   DISCHARGED: 'Wypisany'
 }
 
+// Nazwy rodzajów dokumentów
+const documentTypeLabels = {
+  LAB_RESULT: 'Wyniki badań',
+  DISCHARGE_SUMMARY: 'Karta wypisowa',
+  MEDICAL_REPORT: 'Raport medyczny',
+  OTHER: 'Inny dokument'
+}
+
 // Formatowanie daty
 function formatDate(value, withTime = true) {
   if (!value) {
@@ -30,6 +38,19 @@ function formatDate(value, withTime = true) {
     : date.toLocaleDateString('pl-PL')
 }
 
+// Formatowanie rozmiaru dokumentu
+function formatFileSize(bytes) {
+  if (bytes < 1024) {
+    return `${bytes} B`
+  }
+
+  if (bytes < 1024 * 1024) {
+    return `${(bytes / 1024).toFixed(1)} KB`
+  }
+
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
 // Panel zalogowanego pacjenta
 export default function PatientDashboard({
   user,
@@ -39,9 +60,17 @@ export default function PatientDashboard({
 }) {
 
   const [activeSection, setActiveSection] = useState('profile')
+
+  // Hospitalizacje
   const [stays, setStays] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+
+  // Dokumenty
+  const [documents, setDocuments] = useState([])
+  const [documentsLoading, setDocumentsLoading] = useState(false)
+  const [documentsError, setDocumentsError] = useState('')
+  const [downloadingId, setDownloadingId] = useState(null)
 
   // Pobranie własnych hospitalizacji
   useEffect(() => {
@@ -49,7 +78,6 @@ export default function PatientDashboard({
 
     setLoading(true)
     setError('')
-    setStays([])
 
     apiRequest('/api/patient/me/stays', {
       signal: controller.signal
@@ -80,10 +108,108 @@ export default function PatientDashboard({
     return () => controller.abort()
   }, [])
 
-  // Wybór zakładki pacjenta
+  // Pobranie dokumentów po otwarciu zakładki
+  useEffect(() => {
+    if (activeSection !== 'documents') {
+      return
+    }
+
+    const controller = new AbortController()
+
+    setDocumentsLoading(true)
+    setDocumentsError('')
+
+    apiRequest('/api/patient/me/documents', {
+      signal: controller.signal
+    })
+      .then(data => {
+        if (!Array.isArray(data)) {
+          throw new Error('Nieprawidłowa lista dokumentów.')
+        }
+
+        if (!controller.signal.aborted) {
+          setDocuments(data)
+        }
+      })
+      .catch(err => {
+        if (
+          err.name !== 'AbortError' &&
+          !controller.signal.aborted
+        ) {
+          setDocumentsError(err.message)
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setDocumentsLoading(false)
+        }
+      })
+
+    return () => controller.abort()
+  }, [activeSection])
+
+  // Wybór zakładki
   function selectSection(section) {
     setActiveSection(section)
   }
+
+  // Pobieranie dokumentu medycznego
+  async function downloadDocument(fileDocument) {
+
+    setDownloadingId(fileDocument.id)
+    setDocumentsError('')
+
+    try {
+      // Pobranie dokumentu z backendu
+      const response = await fetch(
+        `/api/patient/me/documents/${fileDocument.id}/download`,
+        {
+          method: 'GET',
+          credentials: 'same-origin'
+        }
+      )
+
+      if (!response.ok) {
+        throw new Error(
+          `Nie udało się pobrać dokumentu. Kod: ${response.status}`
+        )
+      }
+
+      // Zamiana odpowiedzi na plik
+      const blob = await response.blob()
+
+      // Utworzenie tymczasowego adresu pliku
+      const url = URL.createObjectURL(blob)
+
+      // Utworzenie elementu HTML do pobierania
+      const link = document.createElement('a')
+
+      link.href = url
+      link.download = fileDocument.originalFilename || 'dokument'
+
+      // Rozpoczęcie pobierania
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+
+      // Zwolnienie tymczasowego adresu
+      setTimeout(() => {
+        URL.revokeObjectURL(url)
+      }, 1000)
+
+    } catch (err) {
+      setDocumentsError(err.message)
+
+    } finally {
+      setDownloadingId(null)
+    }
+  }
+
+  // Lista aktualnych hospitalizacji
+  // POPRAWKA: wcześniej brakowało tej zmiennej
+  const activeStays = stays.filter(
+    stay => stay.dischargedAt === null
+  )
 
   return (
     <div className="dashboard">
@@ -129,6 +255,21 @@ export default function PatientDashboard({
             Moje pobyty
           </a>
 
+          <a
+            href="#my-documents"
+            aria-current={
+              activeSection === 'documents'
+                ? 'page'
+                : undefined
+            }
+            onClick={event => {
+              event.preventDefault()
+              selectSection('documents')
+            }}
+          >
+            Moje dokumenty
+          </a>
+
         </nav>
 
         <div className="sidebar-bottom">
@@ -164,6 +305,7 @@ export default function PatientDashboard({
 
         </header>
 
+        {/* MÓJ PROFIL */}
         {activeSection === 'profile' && (
 
           <section className="tasks-section">
@@ -219,9 +361,7 @@ export default function PatientDashboard({
 
             {!loading && !error && (
               <>
-                {stays.filter(
-                  stay => stay.dischargedAt === null
-                ).length === 0 ? (
+                {activeStays.length === 0 ? (
 
                   <p>
                     Nie masz aktualnie aktywnej hospitalizacji.
@@ -229,42 +369,39 @@ export default function PatientDashboard({
 
                 ) : (
 
-                  stays
-                    .filter(stay => stay.dischargedAt === null)
-                    .map(stay => (
+                  activeStays.map(stay => (
 
-                      <article
-                        className="task-card"
-                        key={stay.id}
-                      >
+                    <article
+                      className="task-card"
+                      key={stay.id}
+                    >
 
-                        <h4>{stay.hospitalName}</h4>
+                      <h4>{stay.hospitalName}</h4>
 
-                        <p>
-                          <strong>Oddział prowadzący:</strong>{' '}
-                          {stay.homeWardName}
-                        </p>
+                      <p>
+                        <strong>Oddział prowadzący:</strong>{' '}
+                        {stay.homeWardName}
+                      </p>
 
-                        <p>
-                          <strong>Aktualna lokalizacja:</strong>{' '}
-                          {stay.currentWardName
-                            ?? 'Poza oddziałem'}
-                        </p>
+                      <p>
+                        <strong>Aktualna lokalizacja:</strong>{' '}
+                        {stay.currentWardName ?? 'Poza oddziałem'}
+                      </p>
 
-                        <p>
-                          <strong>Status:</strong>{' '}
-                          {statusLabels[stay.currentStatus]
-                            ?? stay.currentStatus}
-                        </p>
+                      <p>
+                        <strong>Status:</strong>{' '}
+                        {statusLabels[stay.currentStatus]
+                          ?? stay.currentStatus}
+                      </p>
 
-                        <p>
-                          <strong>Data przyjęcia:</strong>{' '}
-                          {formatDate(stay.admittedAt)}
-                        </p>
+                      <p>
+                        <strong>Data przyjęcia:</strong>{' '}
+                        {formatDate(stay.admittedAt)}
+                      </p>
 
-                      </article>
+                    </article>
 
-                    ))
+                  ))
 
                 )}
               </>
@@ -274,6 +411,7 @@ export default function PatientDashboard({
 
         )}
 
+        {/* MOJE POBYTY */}
         {activeSection === 'stays' && (
 
           <section className="tasks-section">
@@ -338,6 +476,87 @@ export default function PatientDashboard({
                     ? formatDate(stay.dischargedAt)
                     : 'Pacjent nie został wypisany'}
                 </p>
+
+              </article>
+
+            ))}
+
+          </section>
+
+        )}
+
+        {/* MOJE DOKUMENTY */}
+        {activeSection === 'documents' && (
+
+          <section className="tasks-section">
+
+            <div className="tasks-heading">
+              <h3>Moje dokumenty medyczne</h3>
+            </div>
+
+            <p>
+              Dokumenty udostępnione Ci przez personel medyczny.
+            </p>
+
+            {documentsLoading && (
+              <p>Ładowanie dokumentów...</p>
+            )}
+
+            {documentsError && (
+              <p className="error" role="alert">
+                {documentsError}
+              </p>
+            )}
+
+            {!documentsLoading &&
+              !documentsError &&
+              documents.length === 0 && (
+
+                <p>
+                  Nie masz jeszcze udostępnionych dokumentów.
+                </p>
+
+              )}
+
+            {!documentsLoading && documents.map(doc => (
+
+              <article
+                className="task-card"
+                key={doc.id}
+              >
+
+                <h4>{doc.title}</h4>
+
+                <p>
+                  <strong>Rodzaj:</strong>{' '}
+                  {documentTypeLabels[doc.documentType]
+                    ?? doc.documentType}
+                </p>
+
+                <p>
+                  <strong>Nazwa pliku:</strong>{' '}
+                  {doc.originalFilename}
+                </p>
+
+                <p>
+                  <strong>Rozmiar:</strong>{' '}
+                  {formatFileSize(doc.fileSizeBytes)}
+                </p>
+
+                <p>
+                  <strong>Dodano:</strong>{' '}
+                  {formatDate(doc.uploadedAt)}
+                </p>
+
+                <button
+                  type="button"
+                  disabled={downloadingId !== null}
+                  onClick={() => downloadDocument(doc)}
+                >
+                  {downloadingId === doc.id
+                    ? 'Pobieranie...'
+                    : 'Pobierz dokument'}
+                </button>
 
               </article>
 

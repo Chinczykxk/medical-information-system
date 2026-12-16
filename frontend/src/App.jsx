@@ -5,6 +5,7 @@ import TaskForm from './components/TaskForm'
 import PatientList from './components/PatientList'
 import PatientDashboard from './components/PatientDashboard'
 import { getCsrfToken } from './api/request'
+import AdminDocumentAudit from './components/AdminDocumentAudit'
 import './App.css'
 
 // Sekcje panelu pracownika
@@ -12,7 +13,8 @@ const availableSections = [
   'dashboard',
   'tasks',
   'patients',
-  'calendar'
+  'calendar',
+  'document-audit'
 ]
 
 // Pobranie sekcji z adresu
@@ -86,7 +88,9 @@ export default function App() {
     'DOCTOR',
     'HEAD_DOCTOR'
   ].includes(activeHospital?.role)
-
+  // Dostęp do historii dokumentów
+  const canViewDocumentAudit =
+  activeHospital?.role === 'ADMIN'
   // Pobranie zalogowanego użytkownika
   async function getCurrentUser() {
     const response = await fetch('/api/auth/me', {
@@ -352,6 +356,9 @@ export default function App() {
     if (section === 'calendar' && !canViewCalendar) {
       return
     }
+    if (section === 'document-audit' && !canViewDocumentAudit) {
+  return
+}
 
     setActiveSection(section)
     setShowTaskForm(false)
@@ -361,9 +368,8 @@ export default function App() {
   }
 
   // Kontrola dostępności sekcji
-  const sectionAllowed =
-    (activeSection !== 'patients' || canViewPatients) &&
-    (activeSection !== 'calendar' || canViewCalendar)
+  const sectionAllowed =(activeSection !== 'patients' || canViewPatients) &&(activeSection !== 'calendar' || canViewCalendar) &&
+    (activeSection !== 'document-audit' || canViewDocumentAudit)
 
   const currentSection = sectionAllowed
     ? activeSection
@@ -684,9 +690,29 @@ export default function App() {
             key={activeHospital?.hospitalId ?? 'none'}
             hospitalId={activeHospital?.hospitalId}
           />
-        )}
+                )}
 
-        {currentSection === 'calendar' && canViewCalendar && (
+                {/* LISTA PACJENTÓW */}
+                {currentSection === 'patients' && canViewPatients && (
+                  <PatientList
+                    key={activeHospital?.hospitalId ?? 'none'}
+                    hospitalId={activeHospital?.hospitalId}
+                  />
+                )}
+
+                {/* HISTORIA DOKUMENTÓW DLA ADMINISTRATORA */}
+                {currentSection === 'document-audit' &&
+                  canViewDocumentAudit && (
+
+                    <AdminDocumentAudit
+                      key={activeHospital?.hospitalId ?? 'none'}
+                      hospitalId={activeHospital?.hospitalId}
+                    />
+
+                  )}
+
+                {/* KALENDARZ */}
+                {currentSection === 'calendar' && canViewCalendar && (
 
           <section className="tasks-section">
 

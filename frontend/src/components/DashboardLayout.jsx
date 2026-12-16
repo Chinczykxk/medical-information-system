@@ -49,6 +49,9 @@ export default function DashboardLayout({
     'ADMIN'
   ].includes(role)
 
+  // Dostęp do audytu dokumentów
+  const adminAccess = role === 'ADMIN'
+
   // Przełączenie sekcji menu
   function navigate(event, section) {
     event.preventDefault()
@@ -129,6 +132,26 @@ export default function DashboardLayout({
               }
             >
               Kalendarz
+            </a>
+
+          )}
+
+          {/* AUDYT DOKUMENTÓW — TYLKO ADMINISTRATOR */}
+
+          {adminAccess && (
+
+            <a
+              href="#document-audit"
+              aria-current={
+                activeSection === 'document-audit'
+                  ? 'page'
+                  : undefined
+              }
+              onClick={event =>
+                navigate(event, 'document-audit')
+              }
+            >
+              Audyt dokumentów
             </a>
 
           )}

@@ -1,3 +1,4 @@
+import RecommendationPanel from './RecommendationPanel'
 import { useEffect, useState } from 'react'
 import { apiRequest, getCsrfToken } from '../api/request'
 
@@ -49,8 +50,13 @@ function formatFileSize(bytes) {
 export default function PatientDetails({
   hospitalId,
   patientId,
+  role,
   onBack
 }) {
+
+  // Uprawnienia do dokumentacji sprawdza również backend
+  const canManageDocuments =
+    role === 'DOCTOR' || role === 'HEAD_DOCTOR'
 
   const [patient, setPatient] = useState(null)
   const [stays, setStays] = useState([])
@@ -209,7 +215,7 @@ export default function PatientDetails({
   // Pobranie dokumentów wybranej hospitalizacji
   useEffect(() => {
 
-    if (selectedDocumentStayId === null) {
+    if (!canManageDocuments || selectedDocumentStayId === null) {
       setDocuments([])
       setDocumentsError('')
       setDocumentsLoading(false)
@@ -257,7 +263,7 @@ export default function PatientDetails({
 
     return () => controller.abort()
 
-  }, [hospitalId, patientId, selectedDocumentStayId])
+  }, [hospitalId, patientId, selectedDocumentStayId, canManageDocuments])
 
   // Odświeżenie listy dokumentów
   async function refreshDocuments(stayId) {
@@ -284,7 +290,7 @@ export default function PatientDetails({
   // Otwarcie lub zamknięcie dokumentacji hospitalizacji
   function toggleDocuments(stayId) {
 
-    if (uploading || withdrawing) {
+    if (!canManageDocuments || uploading || withdrawing) {
       return
     }
 
@@ -312,6 +318,10 @@ export default function PatientDetails({
   async function uploadDocument(event) {
 
     event.preventDefault()
+
+    if (!canManageDocuments) {
+      return
+    }
 
     setUploadError('')
     setUploadSuccess('')
@@ -433,6 +443,10 @@ export default function PatientDetails({
 
   // Wycofanie dokumentu z podaniem powodu
   async function withdrawDocument(documentId) {
+
+    if (!canManageDocuments) {
+      return
+    }
 
     setWithdrawError('')
     setWithdrawSuccess('')
@@ -645,15 +659,17 @@ export default function PatientDetails({
                     : 'Historia lokalizacji'}
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => toggleDocuments(stay.id)}
-                  disabled={uploading || withdrawing}
-                >
-                  {selectedDocumentStayId === stay.id
-                    ? 'Ukryj dokumentację'
-                    : 'Dokumentacja medyczna'}
-                </button>
+                {canManageDocuments && (
+                  <button
+                    type="button"
+                    onClick={() => toggleDocuments(stay.id)}
+                    disabled={uploading || withdrawing}
+                  >
+                    {selectedDocumentStayId === stay.id
+                      ? 'Ukryj dokumentację'
+                      : 'Dokumentacja medyczna'}
+                  </button>
+                )}
 
               </div>
 
@@ -725,10 +741,18 @@ export default function PatientDetails({
                 </section>
 
               )}
+            {/* ZALECENIA LEKARSKIE */}
 
+            {canManageDocuments && (
+              <RecommendationPanel
+                hospitalId={hospitalId}
+                patientId={patientId}
+                hospitalStayId={stay.id}
+              />
+            )}
               {/* DOKUMENTACJA MEDYCZNA */}
 
-              {selectedDocumentStayId === stay.id && (
+              {canManageDocuments && selectedDocumentStayId === stay.id && (
 
                 <section className="task-history">
 

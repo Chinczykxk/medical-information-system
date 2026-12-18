@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from 'react'
 import { apiRequest } from '../api/request'
 import PatientDetails from './PatientDetails'
@@ -11,7 +12,7 @@ const statusLabels = {
 }
 
 // Lista pacjentów dostępnych pracownikowi
-export default function PatientList({ hospitalId }) {
+export default function PatientList({ hospitalId, role }) {
 
   const [patients, setPatients] = useState([])
   const [search, setSearch] = useState('')
@@ -84,6 +85,7 @@ export default function PatientList({ hospitalId }) {
     return fullName.includes(query)
       || String(patient.id).includes(query)
   })
+
   // Wyświetlenie szczegółów pacjenta
   if (selectedPatientId !== null) {
 
@@ -92,6 +94,7 @@ export default function PatientList({ hospitalId }) {
         key={`${hospitalId}-${selectedPatientId}`}
         hospitalId={hospitalId}
         patientId={selectedPatientId}
+        role={role}
         onBack={() => setSelectedPatientId(null)}
       />
     )

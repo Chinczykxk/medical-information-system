@@ -684,19 +684,12 @@ export default function App() {
           </section>
 
         )}
-
-        {currentSection === 'patients' && canViewPatients && (
-          <PatientList
-            key={activeHospital?.hospitalId ?? 'none'}
-            hospitalId={activeHospital?.hospitalId}
-          />
-                )}
-
                 {/* LISTA PACJENTÓW */}
                 {currentSection === 'patients' && canViewPatients && (
                   <PatientList
                     key={activeHospital?.hospitalId ?? 'none'}
                     hospitalId={activeHospital?.hospitalId}
+                    role={activeHospital?.role}
                   />
                 )}
 

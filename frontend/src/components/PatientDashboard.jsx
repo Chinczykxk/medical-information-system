@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { apiRequest } from '../api/request'
+import { apiRequest, getCsrfToken } from '../api/request'
 import './DashboardLayout.css'
 import './TaskPanel.css'
 
@@ -71,7 +71,17 @@ export default function PatientDashboard({
   const [documentsLoading, setDocumentsLoading] = useState(false)
   const [documentsError, setDocumentsError] = useState('')
   const [downloadingId, setDownloadingId] = useState(null)
-
+    // Własne dokumenty przesyłane przez pacjenta
+    const [uploadTitle, setUploadTitle] = useState('')
+    const [uploadFile, setUploadFile] = useState(null)
+    const [uploading, setUploading] = useState(false)
+    const [uploadError, setUploadError] = useState('')
+    const [uploadSuccess, setUploadSuccess] = useState('')
+    const [documentsRefresh, setDocumentsRefresh] = useState(0)
+  // Zalecenia lekarskie
+  const [recommendations, setRecommendations] = useState([])
+  const [recommendationsLoading, setRecommendationsLoading] = useState(false)
+  const [recommendationsError, setRecommendationsError] = useState('')
   // Pobranie własnych hospitalizacji
   useEffect(() => {
     const controller = new AbortController()
@@ -146,11 +156,145 @@ export default function PatientDashboard({
       })
 
     return () => controller.abort()
-  }, [activeSection])
+  }, [activeSection, documentsRefresh])
 
   // Wybór zakładki
   function selectSection(section) {
     setActiveSection(section)
+  }
+
+  // Pobranie własnych zaleceń po otwarciu zakładki
+  useEffect(() => {
+    if (activeSection !== 'recommendations') {
+      return
+    }
+
+    const controller = new AbortController()
+
+    setRecommendationsLoading(true)
+    setRecommendationsError('')
+    setRecommendations([])
+
+    apiRequest('/api/patient/me/recommendations', {
+      signal: controller.signal
+    })
+      .then(data => {
+        if (!Array.isArray(data)) {
+          throw new Error('Nieprawidłowa lista zaleceń.')
+        }
+
+        if (!controller.signal.aborted) {
+          setRecommendations(data)
+        }
+      })
+      .catch(err => {
+        if (
+          err.name !== 'AbortError' &&
+          !controller.signal.aborted
+        ) {
+          setRecommendationsError(err.message)
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setRecommendationsLoading(false)
+        }
+      })
+
+    return () => controller.abort()
+  }, [activeSection])
+
+  // Wysyłanie własnego dokumentu medycznego przez pacjenta
+  async function uploadMyDocument(event) {
+    event.preventDefault()
+
+    setUploadError('')
+    setUploadSuccess('')
+
+    const cleanTitle = uploadTitle.trim()
+
+    if (!cleanTitle || cleanTitle.length > 200) {
+      setUploadError('Tytuł musi zawierać od 1 do 200 znaków.')
+      return
+    }
+
+    if (!uploadFile) {
+      setUploadError('Wybierz plik PDF, JPG lub PNG.')
+      return
+    }
+
+    const allowedExtensions = ['pdf', 'jpg', 'jpeg', 'png']
+    const extension = uploadFile.name
+      .split('.')
+      .pop()
+      .toLowerCase()
+
+    if (!allowedExtensions.includes(extension)) {
+      setUploadError('Dozwolone są wyłącznie PDF, JPG i PNG.')
+      return
+    }
+
+    if (uploadFile.size === 0 ||
+        uploadFile.size > 10 * 1024 * 1024) {
+      setUploadError('Plik musi mieć rozmiar od 1 bajta do 10 MB.')
+      return
+    }
+
+    setUploading(true)
+
+    try {
+      // Pobranie tokenu zabezpieczającego żądanie POST
+      const csrfToken = await getCsrfToken()
+
+      // Przesłanie pliku jako multipart/form-data
+      const formData = new FormData()
+      formData.append('title', cleanTitle)
+      formData.append('file', uploadFile)
+
+      const response = await fetch('/api/patient/me/documents', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'X-XSRF-TOKEN': csrfToken
+        },
+        body: formData
+      })
+
+      if (!response.ok) {
+        throw new Error(
+          `Nie udało się dodać dokumentu. Kod: ${response.status}`
+        )
+      }
+
+      const result = await response.json()
+
+      // Wyczyszczenie formularza
+      setUploadTitle('')
+      setUploadFile(null)
+
+      const fileInput = document.getElementById(
+        'patient-document-file'
+      )
+
+      if (fileInput) {
+        fileInput.value = ''
+      }
+
+      setUploadSuccess(
+        `Dokument #${result.documentId} został zapisany.`
+      )
+
+      // Ponowne pobranie dokumentów z backendu
+      setDocumentsRefresh(previous => previous + 1)
+
+    } catch (error) {
+      setUploadError(
+        error.message || 'Nie udało się dodać dokumentu.'
+      )
+
+    } finally {
+      setUploading(false)
+    }
   }
 
   // Pobieranie dokumentu medycznego
@@ -268,6 +412,22 @@ export default function PatientDashboard({
             }}
           >
             Moje dokumenty
+          </a>
+
+          {/* MOJE ZALECENIA */}
+          <a
+            href="#my-recommendations"
+            aria-current={
+              activeSection === 'recommendations'
+                ? 'page'
+                : undefined
+            }
+            onClick={event => {
+              event.preventDefault()
+              selectSection('recommendations')
+            }}
+          >
+            Moje zalecenia
           </a>
 
         </nav>
@@ -498,6 +658,83 @@ export default function PatientDashboard({
               Dokumenty udostępnione Ci przez personel medyczny.
             </p>
 
+            {/* PRZESYŁANIE WŁASNYCH SKANÓW */}
+            <article className="task-card">
+
+              <h4>Dodaj własny dokument medyczny</h4>
+
+              <p>
+                Możesz przesłać własne wyniki badań,
+                zaświadczenia lub inne skany.
+                Dozwolone formaty: PDF, JPG i PNG.
+                Maksymalny rozmiar: 10 MB.
+              </p>
+
+              <form onSubmit={uploadMyDocument}>
+
+                <div>
+                  <label htmlFor="patient-document-title">
+                    Tytuł dokumentu
+                  </label>
+
+                  <input
+                    id="patient-document-title"
+                    type="text"
+                    maxLength={200}
+                    value={uploadTitle}
+                    disabled={uploading}
+                    onChange={event => {
+                      setUploadTitle(event.target.value)
+                    }}
+                    placeholder="Np. Wyniki badań krwi"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="patient-document-file">
+                    Wybierz dokument
+                  </label>
+
+                  <input
+                    id="patient-document-file"
+                    type="file"
+                    accept=".pdf,.jpg,.jpeg,.png"
+                    disabled={uploading}
+                    onChange={event => {
+                      setUploadFile(
+                        event.target.files?.[0] ?? null
+                      )
+                    }}
+                    required
+                  />
+                </div>
+
+                {uploadError && (
+                  <p className="error" role="alert">
+                    {uploadError}
+                  </p>
+                )}
+
+                {uploadSuccess && (
+                  <p role="status">
+                    {uploadSuccess}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={uploading || !uploadTitle.trim() || !uploadFile}
+                >
+                  {uploading
+                    ? 'Przesyłanie...'
+                    : 'Dodaj dokument'}
+                </button>
+
+              </form>
+
+            </article>
+
             {documentsLoading && (
               <p>Ładowanie dokumentów...</p>
             )}
@@ -561,6 +798,84 @@ export default function PatientDashboard({
               </article>
 
             ))}
+
+          </section>
+
+        )}
+
+        {/* MOJE ZALECENIA LEKARSKIE */}
+        {activeSection === 'recommendations' && (
+
+          <section className="tasks-section">
+
+            <div className="tasks-heading">
+              <h3>Moje zalecenia lekarskie</h3>
+            </div>
+
+            <p>
+              Zalecenia przekazane przez lekarzy
+              podczas Twoich hospitalizacji.
+            </p>
+
+            {recommendationsLoading && (
+              <p>Ładowanie zaleceń...</p>
+            )}
+
+            {recommendationsError && (
+              <p className="error" role="alert">
+                {recommendationsError}
+              </p>
+            )}
+
+            {!recommendationsLoading &&
+              !recommendationsError &&
+              recommendations.length === 0 && (
+                <p>
+                  Nie masz jeszcze aktywnych zaleceń lekarskich.
+                </p>
+              )}
+
+            {!recommendationsLoading &&
+              !recommendationsError &&
+              recommendations.map(item => (
+
+                <article
+                  className="task-card"
+                  key={item.id}
+                >
+
+                  <h4>{item.title}</h4>
+
+                  <p>{item.content}</p>
+
+                  <p>
+                    <strong>Szpital:</strong>{' '}
+                    {item.hospitalName}
+                  </p>
+
+                  <p>
+                    <strong>Hospitalizacja:</strong>{' '}
+                    #{item.hospitalStayId}
+                  </p>
+
+                  <p>
+                    <strong>Lekarz:</strong>{' '}
+                    {item.authorName}
+                  </p>
+
+                  <p>
+                    <strong>Data wystawienia:</strong>{' '}
+                    {formatDate(item.createdAt)}
+                  </p>
+
+                  <p>
+                    <strong>Status:</strong>{' '}
+                    Aktywne
+                  </p>
+
+                </article>
+
+              ))}
 
           </section>
 
